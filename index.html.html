@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medidor de baches</title>
+<meta name="claude:search" content="Herramienta para medir el área de un bache a partir de una foto del celular, sin publicidad. Se fotografía el bache junto a una hoja A4 u otro objeto de tamaño conocido, se marcan sus cuatro esquinas y el contorno del bache, y la página calcula área, perímetro, largo, ancho y volumen con corrección de perspectiva. Funciona como una huincha o regla virtual, parecida a la app Medidas del iPhone, y guarda un registro de baches que se copia como CSV.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: herramienta de terreno, directa, sin adornos, legible al sol.
+   IDEA: la libreta del inspector vial + la pintura de demarcación sobre el asfalto.
+   PICTURE: la foto del bache con el contorno naranja y la hoja de referencia celeste; vacía, un dibujo de bache con hoja A4.
+   COLOUR and TYPE: asfalto #23282d, blanco de demarcación, naranja cono #ff6a13, celeste referencia #0aa3d6; Barlow Condensed + Barlow.
+   LAYOUT: herramienta arriba ocupando la pantalla, resultado grande al lado (abajo en celular), registro y ayuda debajo. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3ef,#16191c);--card:light-dark(#ffffff,#1f2327);--ink:light-dark(#1b1f23,#eef0f2);--mute:light-dark(#5d656d,#a3abb3);--line:light-dark(#dcdad3,#33393f);--asph:#23282d;--org:#ff6a13;--ref:#0aa3d6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;text-wrap:balance;margin:0}
+.band{padding:clamp(20px,3.5vw,48px) max(4vw,14px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,.btn,input,select{font:inherit;font-size:16px}
+button,.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-weight:600}
+button:focus-visible,.btn:focus-within,input:focus-visible,select:focus-visible{outline:3px solid var(--ref);outline-offset:2px}
+.pri{background:var(--org);border-color:var(--org);color:#fff}
+input,select{min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;width:100%}
+label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--asph);color:#fff;padding:14px max(4vw,14px);border-bottom:6px dashed #fff}
+header .wrap{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header h1{font-size:clamp(30px,5vw,44px)}
+header p{margin:0;color:#c9cfd4;font-size:15px}
+</style>
+<header><div class="wrap"><h1>Medidor de baches</h1><p>Foto + hoja de referencia → área real con corrección de perspectiva</p></div></header>
+
+<style>
+.tool{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:820px){.tool{grid-template-columns:minmax(0,1fr)}}
+.stage{background:var(--card);border:1.5px solid var(--line);border-radius:14px;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-bottom:1.5px solid var(--line);align-items:center}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0}
+.seg button[aria-pressed=true].r{background:var(--ref);color:#fff}
+.seg button[aria-pressed=true].p{background:var(--org);color:#fff}
+.hint{padding:10px 12px;font-size:15px;background:light-dark(#fff7f1,#2a211b);border-bottom:1.5px solid var(--line)}
+.hint b{color:var(--org)}
+.cv{position:relative;background:#0e1012;touch-action:none}
+#cv{display:block;width:100%;height:auto;cursor:crosshair}
+#loupe{position:absolute;width:130px;height:130px;border-radius:50%;border:3px solid #fff;box-shadow:0 6px 20px #0008;pointer-events:none;display:none}
+.empty{display:grid;place-items:center;gap:16px;padding:24px;text-align:center;background:var(--asph);color:#fff}
+.empty svg{width:min(100%,460px);height:auto}
+.empty .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.hidden{display:none!important}
+</style>
+<main class="band"><div class="wrap tool">
+<section class="stage" aria-label="Foto y marcado">
+  <div id="empty" class="empty">
+    <svg viewBox="0 0 460 260" role="img" aria-label="Bache con una hoja A4 al lado">
+      <defs><radialGradient id="g" cx=".45" cy=".4"><stop offset="0" stop-color="#0c0e10"/><stop offset="1" stop-color="#3a4046"/></radialGradient></defs>
+      <rect width="460" height="260" fill="#2c3237"/>
+      <g fill="#394047"><circle cx="40" cy="40" r="3"/><circle cx="400" cy="210" r="4"/><circle cx="120" cy="220" r="2"/><circle cx="330" cy="30" r="3"/></g>
+      <path d="M150 110 C175 70 250 62 290 90 C330 115 322 170 280 190 C235 212 170 200 150 170 C135 150 138 128 150 110Z" fill="url(#g)" stroke="#ff6a13" stroke-width="4" stroke-dasharray="10 7"/>
+      <path d="M156 112 C180 80 245 74 282 96" fill="none" stroke="#5b636a" stroke-width="3"/>
+      <g transform="translate(330 120) rotate(-12)"><rect x="0" y="0" width="74" height="104" fill="#f7f7f2" stroke="#0aa3d6" stroke-width="4"/><g fill="#0aa3d6"><circle r="7"/><circle cx="74" r="7"/><circle cx="74" cy="104" r="7"/><circle cy="104" r="7"/></g></g>
+      <text x="350" y="252" fill="#c9cfd4" font-family="Barlow" font-size="15">hoja A4</text>
+    </svg>
+    <div class="acts">
+      <label class="btn pri" style="color:#fff;margin:0">Tomar foto<input id="fCam" type="file" accept="image/*" capture="environment" class="hidden"></label>
+      <label class="btn" style="margin:0">Elegir de galería<input id="fGal" type="file" accept="image/*" class="hidden"></label>
+    </div>
+    <p style="margin:0;color:#c9cfd4;max-width:46ch;font-size:15px">Deja una hoja A4 en el suelo junto al bache y fotografía ambos, lo más desde arriba que puedas.</p>
+  </div>
+  <div id="work" class="hidden">
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Qué marcar">
+        <button id="mRef" class="r" aria-pressed="true">1 · Referencia</button>
+        <button id="mPoly" class="p" aria-pressed="false">2 · Contorno</button>
+      </div>
+      <button id="undo">Deshacer</button>
+      <button id="clr">Borrar marcas</button>
+      <button id="newPh">Nueva foto</button>
+    </div>
+    <div class="hint" id="hint"></div>
+    <div class="cv" id="cvBox"><canvas id="cv"></canvas><canvas id="loupe" width="260" height="260"></canvas></div>
+  </div>
+</section>
+
+<style>
+.res{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:14px}
+.big{font-size:clamp(48px,8vw,72px);color:var(--org)}
+.big small{font-size:.45em;color:var(--ink)}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kv div{border-top:1.5px solid var(--line);padding-top:6px}
+.kv b{display:block;font-family:"Barlow Condensed";font-size:26px;white-space:nowrap}
+.kv span{font-size:13px;color:var(--mute)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.msg{font-size:14px;color:var(--mute);margin:0}
+</style>
+<aside class="res" aria-live="polite">
+  <div><label for="refSel">Objeto de referencia</label>
+    <select id="refSel">
+      <option value="29.7x21">Hoja A4 (29,7 × 21 cm)</option>
+      <option value="27.94x21.59">Hoja carta (27,9 × 21,6 cm)</option>
+      <option value="35.56x21.59">Hoja oficio (35,6 × 21,6 cm)</option>
+      <option value="50x50">Plantilla 50 × 50 cm</option>
+      <option value="100x100">Plantilla 1 × 1 m</option>
+      <option value="c">Personalizado…</option>
+    </select></div>
+  <div class="two hidden" id="custom">
+    <div><label for="cW">Largo (cm)</label><input id="cW" type="number" inputmode="decimal" value="40"></div>
+    <div><label for="cH">Ancho (cm)</label><input id="cH" type="number" inputmode="decimal" value="30"></div>
+  </div>
+  <div><span class="msg">Área del bache</span><div class="big" id="area">—</div></div>
+  <div class="kv">
+    <div><b id="per">—</b><span>Perímetro</span></div>
+    <div><b id="lar">—</b><span>Largo máximo</span></div>
+    <div><b id="anc">—</b><span>Ancho</span></div>
+    <div><b id="vol">—</b><span>Volumen estimado</span></div>
+  </div>
+  <div class="two">
+    <div><label for="prof">Profundidad (cm)</label><input id="prof" type="number" inputmode="decimal" placeholder="ej. 6"></div>
+    <div><label for="nota">Ubicación / nota</label><input id="nota" placeholder="ej. Av. Héroes de la Concepción 2100"></div>
+  </div>
+  <button id="save" class="pri" disabled>Guardar bache</button>
+  <p class="msg" id="status">Toma una foto para empezar.</p>
+</aside>
+</div></main>
+
+<style>
+.log{background:var(--card);border-top:1.5px solid var(--line)}
+.log h2{font-size:32px;margin-bottom:12px}
+.lh{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td img{width:72px;height:54px;object-fit:cover;border-radius:6px;display:block}
+.x{min-height:36px;padding:0 10px;font-size:14px}
+.tot{font-family:"Barlow Condensed";font-size:22px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<section class="band log"><div class="wrap">
+  <div class="lh"><h2>Registro de baches</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="tot" id="tot"></span><button id="csv">Copiar CSV</button><button id="wipe">Vaciar registro</button></div></div>
+  <div id="logBox"></div>
+  <p class="msg">El registro queda guardado solo en este navegador. Usa «Copiar CSV» y pégalo en Excel o en ArcGIS para no perderlo.</p>
+</div></section>
+
+<style>
+.help{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px}
+.help h3{font-family:"Barlow Condensed";font-size:24px;margin:0 0 4px}
+.help p{margin:0;color:var(--mute)}
+</style>
+<section class="band"><div class="wrap help">
+  <div><h3>Cómo sacar la foto</h3><p>Hoja plana en el pavimento, pegada al borde del bache y en el mismo nivel. Encuadra hoja y bache completos, desde la mayor altura y lo más vertical posible.</p></div>
+  <div><h3>Cómo marcar</h3><p>Toca las 4 esquinas de la hoja (en cualquier orden). Luego toca alrededor del borde del bache. Mantén el dedo apretado para ver la lupa; arrastra un punto para corregirlo.</p></div>
+  <div><h3>Qué tan exacto es</h3><p>Con la hoja bien visible el error suele quedar bajo un 5–10 %. Para baches grandes (más de 1 m) usa una plantilla de 1 × 1 m o dos hojas: la referencia debe ser grande respecto al bache.</p></div>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),lp=$('loupe'),lctx=lp.getContext('2d');
+let src=null,IW=0,IH=0,mode='ref',ref=[],poly=[],drag=null,ptr=null,last=null,list=[];
+try{list=JSON.parse(localStorage.getItem('baches.v1')||'[]')}catch(e){list=[]}
+const store=()=>{try{localStorage.setItem('baches.v1',JSON.stringify(list))}catch(e){$('status').textContent='No se pudo guardar en este navegador; copia el CSV.'}};
+const fmt=(n,d=1)=>n.toLocaleString('es-CL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function load(f){
+  if(!f)return;
+  const url=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{
+    const k=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight));
+    IW=Math.round(im.naturalWidth*k);IH=Math.round(im.naturalHeight*k);
+    src=document.createElement('canvas');src.width=IW;src.height=IH;
+    src.getContext('2d').drawImage(im,0,0,IW,IH);URL.revokeObjectURL(url);
+    ref=[];poly=[];setMode('ref');
+    $('empty').classList.add('hidden');$('work').classList.remove('hidden');
+    size();calc();
+  };
+  im.onerror=()=>{$('status').textContent='No se pudo abrir la imagen.'};
+  im.src=url;
+}
+$('fCam').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+$('fGal').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+
+function scale(){return cv.clientWidth/IW||1}
+function size(){
+  if(!src)return;
+  const box=$('cvBox'),maxH=window.innerHeight*0.72,w=box.clientWidth;
+  let cw=w,ch=w*IH/IW;if(ch>maxH){ch=maxH;cw=ch*IW/IH}
+  cv.style.width=cw+'px';cv.style.height=ch+'px';cv.style.margin='0 auto';
+  const d=window.devicePixelRatio||1;cv.width=Math.round(cw*d);cv.height=Math.round(ch*d);draw();
+}
+const ro=new ResizeObserver(size);ro.observe($('cvBox'));
+
+function ordered(p){
+  if(p.length<4)return p;
+  const cx=p.reduce((s,q)=>s+q[0],0)/4,cy=p.reduce((s,q)=>s+q[1],0)/4;
+  return [...p].sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+}
+function shape(pts,col,closed,s,label){
+  if(!pts.length)return;
+  const P=closed&&pts.length>=3?pts:pts;
+  ctx.lineWidth=3/s;ctx.strokeStyle=col;ctx.beginPath();
+  P.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));
+  if(closed&&P.length>=3){ctx.closePath();ctx.fillStyle=col+'40';ctx.fill()}
+  ctx.stroke();
+  P.forEach(q=>{ctx.beginPath();ctx.arc(q[0],q[1],7/s,0,7);ctx.fillStyle=col;ctx.fill();ctx.lineWidth=2/s;ctx.strokeStyle='#fff';ctx.stroke()});
+}
+function draw(){
+  if(!src)return;
+  const s=scale(),k=s*(window.devicePixelRatio||1);
+  ctx.setTransform(k,0,0,k,0,0);ctx.drawImage(src,0,0);
+  shape(ordered(ref),'#0aa3d6',ref.length===4,s);
+  shape(poly,'#ff6a13',true,s);
+}
+
+function setMode(m){
+  mode=m;$('mRef').setAttribute('aria-pressed',m==='ref');$('mPoly').setAttribute('aria-pressed',m==='poly');hint();
+}
+function hint(){
+  const h=$('hint');
+  if(mode==='ref')h.innerHTML=ref.length<4?`Toca las <b>4 esquinas</b> de la referencia (${ref.length}/4).`:'Referencia lista. Pasa a <b>2 · Contorno</b>.';
+  else h.innerHTML=poly.length<3?`Toca puntos alrededor del <b>borde del bache</b> (${poly.length} puntos, mínimo 3).`:`Contorno con ${poly.length} puntos. Agrega más para seguir mejor la forma o arrastra para corregir.`;
+}
+$('mRef').onclick=()=>setMode('ref');$('mPoly').onclick=()=>setMode('poly');
+$('undo').onclick=()=>{(mode==='ref'?ref:poly).pop();draw();calc();hint()};
+$('clr').onclick=()=>{if(mode==='ref')ref=[];else poly=[];draw();calc();hint()};
+$('newPh').onclick=()=>{src=null;$('work').classList.add('hidden');$('empty').classList.remove('hidden');ref=[];poly=[];calc()};
+
+function pos(e){const r=cv.getBoundingClientRect(),s=scale();return [Math.max(0,Math.min(IW,(e.clientX-r.left)/s)),Math.max(0,Math.min(IH,(e.clientY-r.top)/s))]}
+function near(p){
+  const t=26/scale();let best=null,bd=t;
+  for(const [arr,name] of [[poly,'poly'],[ref,'ref']])arr.forEach((q,i)=>{const d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best={arr,i,name}}});
+  return best;
+}
+function loupe(e,p){
+  const r=$('cvBox').getBoundingClientRect(),L=130,z=3,s=scale(),half=L/(2*z*s);
+  let x=e.clientX-r.left-L/2,y=e.clientY-r.top-L-36;if(y<4)y=e.clientY-r.top+36;
+  x=Math.max(4,Math.min(r.width-L-4,x));lp.style.left=x+'px';lp.style.top=y+'px';lp.style.display='block';
+  lctx.setTransform(1,0,0,1,0,0);lctx.fillStyle='#000';lctx.fillRect(0,0,260,260);
+  const k=260/(2*half);lctx.setTransform(k,0,0,k,-(p[0]-half)*k,-(p[1]-half)*k);lctx.drawImage(src,0,0);
+  [[ordered(ref),'#0aa3d6'],[poly,'#ff6a13']].forEach(([a,c])=>{lctx.fillStyle=c;a.forEach(q=>{lctx.beginPath();lctx.arc(q[0],q[1],4/k*2,0,7);lctx.fill()})});
+  lctx.setTransform(1,0,0,1,0,0);lctx.strokeStyle=mode==='ref'?'#0aa3d6':'#ff6a13';lctx.lineWidth=3;
+  lctx.beginPath();lctx.moveTo(130,100);lctx.lineTo(130,160);lctx.moveTo(100,130);lctx.lineTo(160,130);lctx.stroke();
+}
+cv.addEventListener('pointerdown',e=>{
+  if(!src)return;e.preventDefault();cv.setPointerCapture(e.pointerId);
+  const p=pos(e);drag=near(p);ptr=p;loupe(e,p);
+});
+cv.addEventListener('pointermove',e=>{
+  if(!ptr)return;const p=pos(e);ptr=p;
+  if(drag){drag.arr[drag.i]=p;draw();calc()}
+  loupe(e,p);
+});
+function up(){
+  if(!ptr)return;
+  if(!drag){
+    if(mode==='ref'){if(ref.length<4)ref.push(ptr);if(ref.length===4&&!poly.length)setMode('poly')}
+    else poly.push(ptr);
+  }
+  ptr=null;drag=null;lp.style.display='none';draw();calc();hint();
+}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',()=>{ptr=null;drag=null;lp.style.display='none'});
+
+function refDims(){
+  const v=$('refSel').value;
+  if(v==='c')return [parseFloat($('cW').value)||0,parseFloat($('cH').value)||0];
+  return v.split('x').map(Number);
+}
+$('refSel').onchange=()=>{$('custom').classList.toggle('hidden',$('refSel').value!=='c');calc()};
+$('cW').oninput=$('cH').oninput=$('prof').oninput=calc;
+
+function solve(A,b){
+  const n=b.length;
+  for(let c=0;c<n;c++){
+    let m=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[m][c]))m=r;
+    if(Math.abs(A[m][c])<1e-12)return null;
+    [A[c],A[m]]=[A[m],A[c]];[b[c],b[m]]=[b[m],b[c]];
+    for(let r=c+1;r<n;r++){const f=A[r][c]/A[c][c];for(let k=c;k<n;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c]}
+  }
+  const x=Array(n).fill(0);
+  for(let r=n-1;r>=0;r--){let s=b[r];for(let k=r+1;k<n;k++)s-=A[r][k]*x[k];x[r]=s/A[r][r]}
+  return x;
+}
+function homography(){
+  const o=ordered(ref),[a,b]=refDims();if(!a||!b)return null;
+  const e=i=>Math.hypot(o[i][0]-o[(i+1)%4][0],o[i][1]-o[(i+1)%4][1]);
+  const L=Math.max(a,b),S=Math.min(a,b),[w,h]=(e(0)+e(2)>=e(1)+e(3))?[L,S]:[S,L];
+  const dst=[[0,0],[w,0],[w,h],[0,h]],A=[],B=[];
+  o.forEach(([x,y],i)=>{const [u,v]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);B.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);B.push(v)});
+  const H=solve(A,B);if(!H)return null;
+  return ([x,y])=>{const d=H[6]*x+H[7]*y+1;return [(H[0]*x+H[1]*y+H[2])/d,(H[3]*x+H[4]*y+H[5])/d]};
+}
+function calc(){
+  const set=(id,t)=>$(id).textContent=t;
+  last=null;$('save').disabled=true;
+  ['per','lar','anc','vol'].forEach(i=>set(i,'—'));$('area').innerHTML='—';
+  if(!src){$('status').textContent='Toma una foto para empezar.';return}
+  if(ref.length<4){$('status').textContent='Falta marcar las 4 esquinas de la referencia.';return}
+  const T=homography();if(!T){$('status').textContent='La referencia no es válida: revisa que las 4 esquinas formen un cuadrilátero.';return}
+  if(poly.length<3){$('status').textContent='Marca al menos 3 puntos del contorno del bache.';return}
+  const W=poly.map(T);let A=0,P=0;
+  W.forEach((q,i)=>{const r=W[(i+1)%W.length];A+=q[0]*r[1]-r[0]*q[1];P+=Math.hypot(r[0]-q[0],r[1]-q[1])});
+  A=Math.abs(A)/2;
+  let D=0,ax=[1,0];W.forEach(p=>W.forEach(q=>{const d=Math.hypot(p[0]-q[0],p[1]-q[1]);if(d>D){D=d;ax=[(q[0]-p[0])/d,(q[1]-p[1])/d]}}));
+  const pr=W.map(p=>-p[0]*ax[1]+p[1]*ax[0]),Wd=Math.max(...pr)-Math.min(...pr);
+  const m2=A/1e4,pf=parseFloat($('prof').value)||0,vol=m2*pf/100;
+  $('area').innerHTML=(m2<0.1?fmt(A,0)+' <small>cm²</small>':fmt(m2,3)+' <small>m²</small>');
+  set('per',fmt(P/100,2)+' m');set('lar',fmt(D,0)+' cm');set('anc',fmt(Wd,0)+' cm');
+  set('vol',pf?fmt(vol*1000,1)+' L':'—');
+  const ratio=Math.max(...pr.map(Math.abs));
+  $('status').textContent=D>3*Math.max(...refDims())?'Ojo: el bache es mucho más grande que la referencia; usa una referencia mayor para más exactitud.':`Área ${fmt(m2,3)} m² (${fmt(A,0)} cm²).`;
+  last={m2,P:P/100,D,Wd,pf,vol};$('save').disabled=false;
+}
+
+function thumb(){
+  const t=document.createElement('canvas'),k=200/IW;t.width=200;t.height=Math.round(IH*k);
+  const c=t.getContext('2d');c.drawImage(src,0,0,t.width,t.height);c.scale(k,k);
+  c.lineWidth=3/k;c.strokeStyle='#ff6a13';c.fillStyle='#ff6a1350';c.beginPath();poly.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.closePath();c.fill();c.stroke();
+  return t.toDataURL('image/jpeg',0.6);
+}
+$('save').onclick=()=>{
+  if(!last)return;
+  const d=new Date(),pad=n=>String(n).padStart(2,'0');
+  list.unshift({id:Date.now(),fecha:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`,nota:$('nota').value.trim(),area:+last.m2.toFixed(4),per:+last.P.toFixed(2),largo:Math.round(last.D),ancho:Math.round(last.Wd),prof:last.pf||'',vol:last.pf?+last.vol.toFixed(4):'',ref:$('refSel').selectedOptions[0].textContent,img:thumb()});
+  store();render();$('status').textContent=`Bache N° ${list.length} guardado. Toma la siguiente foto.`;$('nota').value='';$('prof').value='';
+};
+
+function render(){
+  const n=list.length,tot=list.reduce((s,r)=>s+r.area,0),tv=list.reduce((s,r)=>s+(+r.vol||0),0);
+  $('tot').textContent=n?`${n} baches · ${fmt(tot,2)} m²${tv?` · ${fmt(tv,3)} m³`:''}`:'';
+  if(!n){$('logBox').innerHTML='<p class="msg">Aún no hay baches guardados.</p>';return}
+  $('logBox').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>N°</th><th>Foto</th><th>Fecha</th><th>Ubicación / nota</th><th>Área m²</th><th>Largo × ancho cm</th><th>Prof. cm</th><th>Vol. m³</th><th></th></tr></thead><tbody>${
+    list.map((r,i)=>`<tr><td>${n-i}</td><td><img src="${esc(r.img||'')}" alt=""></td><td style="white-space:nowrap">${esc(r.fecha)}</td><td>${esc(r.nota||'—')}</td><td class="n">${fmt(+r.area,3)}</td><td class="n">${esc(r.largo)} × ${esc(r.ancho)}</td><td class="n">${esc(r.prof||'—')}</td><td class="n">${r.vol!==''?fmt(+r.vol,4):'—'}</td><td><button class="x" data-del="${esc(r.id)}">Quitar</button></td></tr>`).join('')
+  }</tbody></table></div>`;
+}
+$('logBox').onclick=e=>{const id=e.target.dataset.del;if(!id)return;list=list.filter(r=>String(r.id)!==id);store();render()};
+$('csv').onclick=async()=>{
+  const q=v=>`"${String(v).replace(/"/g,'""')}"`;
+  const rows=[['n','fecha','ubicacion_nota','area_m2','perimetro_m','largo_cm','ancho_cm','profundidad_cm','volumen_m3','referencia'].join(';')]
+    .concat([...list].reverse().map((r,i)=>[i+1,r.fecha,q(r.nota),fmt(r.area,4),fmt(r.per,2),r.largo,r.ancho,r.prof,r.vol!==''?fmt(+r.vol,4):'',q(r.ref)].join(';')));
+  try{await navigator.clipboard.writeText(rows.join('\n'));$('csv').textContent='CSV copiado ✓'}catch(e){$('csv').textContent='No se pudo copiar'}
+  setTimeout(()=>$('csv').textContent='Copiar CSV',2200);
+};
+let armed=false;
+$('wipe').onclick=()=>{
+  if(!list.length)return;
+  if(!armed){armed=true;$('wipe').textContent='¿Seguro? Toca de nuevo';setTimeout(()=>{armed=false;$('wipe').textContent='Vaciar registro'},3500);return}
+  list=[];store();render();armed=false;$('wipe').textContent='Vaciar registro';
+};
+render();hint();
+}
+</script>
+</body>
+</html>
